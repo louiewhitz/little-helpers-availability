@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -136,6 +135,8 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 .chk input{width:auto;margin:0}
 .sheet.wide{width:min(720px,100%)}
 #payTable td:first-child{font-weight:600}
+.paytbl{border-collapse:collapse;width:100%;font-size:14px}.paytbl td,.paytbl th{padding:4px 6px;text-align:left;border-bottom:1px solid var(--line,#ddd)}.paytbl input[type=text],.paytbl input:not([type]){width:70px}
+.payedit{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px}.payedit input{width:64px}
 .gigline{font-size:12px;margin-top:4px;color:var(--part)}
 @media (max-width:520px){ .form{grid-template-columns:1fr} }
 @media (max-width:520px){ .who{grid-template-columns:1fr} .drow{grid-template-columns:1fr;gap:6px} .day .t{font-size:9px} .login .two{grid-template-columns:1fr} }
@@ -269,7 +270,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
       <div class="status" id="payStatus"></div>
       <div class="tscroll" style="margin-top:8px"><table id="payTable"></table></div>
     </div>
-    <p class="note">Tick "Paid" once you've paid a singer for a gig. Totals use the "Pay per singer" number on each gig. The same list is kept in the Google Sheet on the Payouts tab.</p>
+    <p class="note">Tick "Paid" once you've paid a singer for a gig. Tap a pay amount to change it for that singer (different amount, volunteer, or gas). Otherwise totals use the "Pay per singer" number on each gig. The same list is kept in the Google Sheet on the Payouts tab.</p>
   </section>
 </div>
 
@@ -309,6 +310,10 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
           <button class="btn sm primary" id="gSubAdd" type="button">Add sub</button>
         </div>
         <p class="hint" id="gSubHint">The sub shows on this gig and on the Payouts tab as "Name (sub)". If they filled in for someone, that singer comes off this gig so they are not paid for it. Tap Save gig after.</p>
+      </details>
+      <details id="gPayWrap" style="margin-top:8px"><summary class="note" style="cursor:pointer;font-weight:700">Pay for each singer (different amounts, volunteers, gas)</summary>
+        <p class="hint" style="margin-top:6px">Leave Pay blank to use the gig's pay per singer. Tick Volunteer for someone singing for free. Gas is added on top. Tap Save gig after.</p>
+        <div class="tscroll"><table id="gPayTable" class="paytbl"></table></div>
       </details>
     </div>
     <div class="status" id="gStatus"></div>
@@ -410,13 +415,21 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
     if(b.action==="save"){ MOCK.singers[k]={name:b.name,voice:b.voice,phone:b.phone,info:b.info||{},days:b.days,updatedAt:new Date().toISOString()}; return {ok:true}; }
     throw {code:"unknown_action"};
   }
+  // per-singer pay (custom amount, gas, volunteer) rides along at the end of the gig notes as "[PAY]{...}", so the current backend keeps it
+  const PAY_RE=/\s*\[PAY\](\{.*\})\s*$/s;
+  function decodeGig(g){ if(!g||typeof g!=="object") return g; let pe={}; const m=String(g.notes||"").match(PAY_RE); if(m){ try{ pe=JSON.parse(m[1])||{}; }catch(e){ pe={}; } g.notes=String(g.notes).replace(PAY_RE,""); } g.payEach=(g.payEach&&typeof g.payEach==="object")?g.payEach:pe; return g; }
+  function encodeGig(g){ const c=JSON.parse(JSON.stringify(g)); const pe={}; const keep=new Set((c.singers||[]).map(n=>String(n).toLowerCase())); Object.entries(c.payEach||{}).forEach(([n,v])=>{ if(!keep.has(n.toLowerCase())||!v) return; const o={}; if(v.v) o.v=1; if(v.p!=null&&v.p!==""&&!v.v) o.p=+v.p; if(v.g) o.g=+v.g; if(Object.keys(o).length) pe[n]=o; }); delete c.payEach; c.notes=String(c.notes||"").replace(PAY_RE,""); if(Object.keys(pe).length) c.notes=(c.notes?c.notes+"\n":"")+"[PAY]"+JSON.stringify(pe); return c; }
   async function api(body){
+    if(body&&body.action==="gigSave"&&body.gig){ body=Object.assign({},body,{gig:encodeGig(body.gig)}); if(String(body.gig.notes).length>600) throw {code:"notes_long"}; }
+    const j=await api0(body); if(j&&j.gig) decodeGig(j.gig); if(j&&Array.isArray(j.gigs)) j.gigs.forEach(decodeGig); return j;
+  }
+  async function api0(body){
     if(MOCK) return mockApi(body);
     if(API_URL.indexOf("script.google.com")<0) throw {code:"not_configured"};
     const r = await fetch(API_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body),redirect:"follow"});
     const j = await r.json(); if(!j.ok) throw {code:j.error||"error"}; return j;
   }
-  const ERR = {not_configured:"The page isn't connected to its storage yet. Ask Louie.", wrong_pin:"That PIN doesn't match this name. If the name is taken, add your last initial.", bad_name:"Please enter your name (2 to 40 letters).", bad_pin:"PIN needs to be 4 to 6 digits.", bad_password:"Wrong admin password.", not_found:"That singer isn't in the sheet any more.", name_taken:"Someone already uses that name. Add a last initial.", not_allowed:"This view is only for Santa Monica's Little Helpers. Pick that group above if you're in it.", too_big:"Too much data; try clearing some days."};
+  const ERR = {not_configured:"The page isn't connected to its storage yet. Ask Louie.", wrong_pin:"That PIN doesn't match this name. If the name is taken, add your last initial.", bad_name:"Please enter your name (2 to 40 letters).", bad_pin:"PIN needs to be 4 to 6 digits.", bad_password:"Wrong admin password.", not_found:"That singer isn't in the sheet any more.", name_taken:"Someone already uses that name. Add a last initial.", not_allowed:"This view is only for Santa Monica's Little Helpers. Pick that group above if you're in it.", too_big:"Too much data; try clearing some days.", notes_long:"The notes plus pay details are too long to save. Shorten the notes a little."};
   const errText = e => ERR[e&&e.code] || "Something went wrong ("+(e&&e.code||e&&e.message||"network")+"). Check your connection and try again.";
 
   // ---- calendar ----
@@ -690,6 +703,10 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
   const tfmt = t => { if(!t) return ""; const [h,m]=t.split(":").map(Number); const ap=h<12||h===24?"am":"pm"; const h12=h%12===0?12:h%12; return h12+(m?":"+String(m).padStart(2,"0"):"")+ap; };
   const todayKey = () => key(new Date());
   const payNum = g => parseFloat(String(g.pay||"").replace(/[^0-9.]/g,""))||0;
+  const peOf = (g,n) => { const pe=g.payEach||{}; const k=Object.keys(pe).find(x=>x.toLowerCase()===String(n).toLowerCase()); return k?pe[k]:null; };
+  // what one singer gets for one gig: their own amount if set (0 if volunteering), else the gig's pay per singer, plus gas
+  const singerPay = (g,n) => { const v=peOf(g,n)||{}; const base=v.v?0:(v.p!=null&&v.p!==""?(+v.p||0):payNum(g)); const gas=+v.g||0; return {base,gas,total:base+gas,vol:!!v.v,custom:!!(v.v||(v.p!=null&&v.p!==""))}; };
+  const payText = (g,n) => { const p=singerPay(g,n); return (p.vol?"Volunteer":"$"+p.base)+(p.gas?" + $"+p.gas+" gas":""); };
   const singerByName = n => everyone.find(s=>(s.name||"").trim().toLowerCase()===String(n).trim().toLowerCase());
   const gigHours = g => { if(!g.start||!g.end) return null; const a=Math.floor(+g.start.split(":")[0]), bh=+g.end.split(":")[0], bm=+g.end.split(":")[1]; const b=bm>0?bh+1:bh; const out=[]; for(let h=a;h<b;h++) out.push(h); return out; };
   // holds are saved as Tentative with a "[HOLD]" marker in the client field, so the current backend accepts them; a newer Code.gs also accepts status "Hold"
@@ -745,7 +762,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
       if(g.singers.length<4) mk(g.singers.length+" of 4 singers","bad"); }
       top.appendChild(badges); card.appendChild(top);
       const meta=document.createElement("div"); meta.className="meta";
-      [[st==="Hold"?"Hold for":"Client",(st==="Hold"?holdLabel(g):g.client)+(g.clientPhone?" "+g.clientPhone:"")+(g.clientEmail?" · "+g.clientEmail:"")],["Outfit",g.outfit],["Pay","$"+String(g.pay||"?").replace(/^\$/,"")+"/singer"],["Equipment",g.equipment],["Address",g.address]].forEach(([k,v])=>{ if(!v||v==="$?/singer") return; const sp=document.createElement("span"); const b=document.createElement("b"); b.textContent=k+": "; sp.appendChild(b); sp.appendChild(document.createTextNode(v)); meta.appendChild(sp); });
+      [[st==="Hold"?"Hold for":"Client",(st==="Hold"?holdLabel(g):g.client)+(g.clientPhone?" "+g.clientPhone:"")+(g.clientEmail?" · "+g.clientEmail:"")],["Outfit",g.outfit],["Pay","$"+String(g.pay||"?").replace(/^\$/,"")+"/singer"+(g.singers.some(n=>{const p=singerPay(g,n);return p.custom||p.gas;})?" (some singers differ, see Payouts)":"")],["Equipment",g.equipment],["Address",g.address]].forEach(([k,v])=>{ if(!v||v==="$?/singer") return; const sp=document.createElement("span"); const b=document.createElement("b"); b.textContent=k+": "; sp.appendChild(b); sp.appendChild(document.createTextNode(v)); meta.appendChild(sp); });
       card.appendChild(meta);
       if(g.requests||g.notes){ const n=document.createElement("div"); n.className="note"; n.textContent=[g.requests?"Requests: "+g.requests:"",g.notes?"Notes: "+g.notes:""].filter(Boolean).join("  ·  "); card.appendChild(n); }
       const chips=document.createElement("div"); chips.className="chips";
@@ -762,13 +779,13 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
     });
   }
   function openGig(g){
-    gigEditing = g ? JSON.parse(JSON.stringify(g)) : {id:"",date:"",start:"",end:"",city:"",address:"",client:"",clientPhone:"",outfit:"Dickens",equipment:"",pay:"80",oweAfter:"",requests:"",notes:"",group:"SALH",singers:[],status:"Inquiry",clientEmail:"",confirmed:false,clientPaid:false,paid:{}};
-    const e=gigEditing;
+    gigEditing = g ? JSON.parse(JSON.stringify(g)) : {id:"",date:"",start:"",end:"",city:"",address:"",client:"",clientPhone:"",outfit:"Dickens",equipment:"",pay:"80",oweAfter:"",requests:"",notes:"",group:"SALH",singers:[],status:"Inquiry",clientEmail:"",confirmed:false,clientPaid:false,paid:{},payEach:{}};
+    const e=gigEditing; e.payEach=e.payEach||{};
     $("gigTitle").textContent=g?"Edit gig":"New gig";
     $("gDate").value=e.date; $("gDate").min=key(START); $("gDate").max=key(END);
     $("gGroup").value=e.group||"SALH"; $("gStart").value=e.start; $("gEnd").value=e.end; $("gCity").value=e.city; $("gClient").value=(gStatusOf(e)==="Hold"?holdLabel(e):e.client); $("gAddress").value=e.address; $("gClientPhone").value=e.clientPhone; $("gOutfit").value=e.outfit; $("gPay").value=e.pay; $("gOwe").value=e.oweAfter; $("gEquip").value=e.equipment; $("gRequests").value=e.requests; $("gNotes").value=e.notes; $("gStatusSel").value=gStatusOf(e); $("gClientEmail").value=e.clientEmail||""; $("gClientPaid").checked=!!e.clientPaid;
     $("gDelete").hidden=!g; $("gStatus").textContent=""; $("gStatus").className="status";
-    $("gSubName").value=""; $("gSubPhone").value=""; $("gSubWrap").open=false; renderPick(); $("gigEditor").hidden=false; $("gDate").focus(); if(!everyone.length) ensureEveryone().then(renderPick);
+    $("gSubName").value=""; $("gSubPhone").value=""; $("gSubWrap").open=false; $("gPayWrap").open=false; renderPick(); $("gigEditor").hidden=false; $("gDate").focus(); if(!everyone.length) ensureEveryone().then(renderPick);
   }
   function closeGig(){ $("gigEditor").hidden=true; gigEditing=null; }
   function readGigForm(){
@@ -796,8 +813,35 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
     // subs already on this gig (not on the roster) get their own removable chips
     const subs=e.singers.filter(n=>!singerByName(n));
     if(subs.length){ const box=document.createElement("div"); box.className="chips"; box.style.marginTop="6px"; subs.forEach(n=>{ const c=document.createElement("span"); c.className="chip yes"; c.textContent=n+" \u00d7"; c.title="Remove "+n; c.style.cursor="pointer"; c.addEventListener("click",()=>{ e.singers=e.singers.filter(x=>x!==n); delete e.paid[n]; renderPick(); }); box.appendChild(c); }); const lab=document.createElement("div"); lab.className="note"; lab.style.marginTop="8px"; lab.textContent="Subs on this gig (tap to remove):"; top.appendChild(lab); top.appendChild(box); }
+    renderPayEach();
     const sf=$("gSubFor"); const keep=sf.value; sf.innerHTML='<option value="">Nobody (extra singer)</option>'; e.singers.forEach(n=>{ const o=document.createElement("option"); o.value=n; o.textContent=n; sf.appendChild(o); }); if(e.singers.includes(keep)) sf.value=keep;
   }
+  function payInputs(g,n,onChange){
+    // returns [payInput, gasInput, volCheckbox] wired to g.payEach[n]
+    g.payEach=g.payEach||{}; const cur=()=>{ const k=Object.keys(g.payEach).find(x=>x.toLowerCase()===n.toLowerCase())||n; return g.payEach[k]||(g.payEach[k]={}); };
+    const v=peOf(g,n)||{};
+    const pi=document.createElement("input"); pi.inputMode="decimal"; pi.placeholder=String(payNum(g)||""); pi.value=v.p!=null&&!v.v?v.p:""; pi.disabled=!!v.v; pi.setAttribute("aria-label","Pay for "+n);
+    const gi=document.createElement("input"); gi.inputMode="decimal"; gi.placeholder="0"; gi.value=v.g||""; gi.setAttribute("aria-label","Gas for "+n);
+    const vl=document.createElement("label"); vl.className="chk"; const vc=document.createElement("input"); vc.type="checkbox"; vc.style.width="auto"; vc.checked=!!v.v; vl.appendChild(vc); vl.appendChild(document.createTextNode(" Volunteer"));
+    const num=x=>{ const t=String(x).replace(/[^0-9.]/g,""); return t===""?null:+t; };
+    pi.addEventListener("input",()=>{ const c=cur(); const x=num(pi.value); if(x==null) delete c.p; else c.p=x; onChange&&onChange(); });
+    gi.addEventListener("input",()=>{ const c=cur(); const x=num(gi.value); if(!x) delete c.g; else c.g=x; onChange&&onChange(); });
+    vc.addEventListener("change",()=>{ const c=cur(); if(vc.checked){ c.v=1; delete c.p; pi.value=""; } else delete c.v; pi.disabled=vc.checked; onChange&&onChange(); });
+    return [pi,gi,vl];
+  }
+  function renderPayEach(){
+    const e=gigEditing; const t=$("gPayTable"); if(!e||!t) return; t.innerHTML="";
+    if(!e.singers.length){ t.innerHTML='<tr><td class="empty">Add singers first.</td></tr>'; return; }
+    const hr=document.createElement("tr"); ["Singer","Pay ($)","Gas ($)","",""].forEach(h=>{const th=document.createElement("th");th.textContent=h;hr.appendChild(th)}); t.appendChild(hr);
+    let custom=0;
+    e.singers.forEach(n=>{ const tr=document.createElement("tr"); const tot=document.createElement("td"); tot.className="note";
+      const upd=()=>{ tot.textContent="= "+payText(Object.assign({},e,{pay:$("gPay").value}),n); };
+      const [pi,gi,vl]=payInputs(e,n,upd);
+      [n,pi,gi,vl,tot].forEach(x=>{ const td=x===tot?tot:document.createElement("td"); if(x!==tot){ if(typeof x==="string") td.textContent=x; else td.appendChild(x); } tr.appendChild(td); });
+      upd(); if(singerPay(e,n).custom||singerPay(e,n).gas) custom++; t.appendChild(tr); });
+    if(custom) $("gPayWrap").open=true;
+  }
+  $("gPay").addEventListener("input",renderPayEach);
   ["gDate","gStart","gEnd","gGroup"].forEach(id=>$(id).addEventListener("change",renderPick));
   $("addGig").addEventListener("click",()=>openGig(null));
   $("gCancel").addEventListener("click",closeGig); $("gigShade").addEventListener("click",closeGig);
@@ -845,10 +889,15 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
         const tr=document.createElement("tr");
         const c1=document.createElement("td"); c1.textContent=i===0?n:""; if(i===0&&!singerByName(n)){ c1.title="Sub (not on the roster)"; } tr.appendChild(c1);
         const c2=document.createElement("td"); c2.textContent=fmtDate(g.date)+" "+tfmt(g.start)+" "+(g.city||"")+(g.client?" ("+g.client+")":""); tr.appendChild(c2);
-        const c3=document.createElement("td"); c3.textContent="$"+payNum(g); tr.appendChild(c3);
+        const c3=document.createElement("td"); const pb=document.createElement("button"); pb.type="button"; pb.className="btn link"; pb.style.padding="0"; pb.title="Tap to change this singer's pay"; pb.textContent=payText(g,n)+" \u270e"; c3.appendChild(pb); tr.appendChild(c3);
+        pb.addEventListener("click",()=>{ if(c3.querySelector(".payedit")) return; const snap=JSON.stringify(g.payEach||{}); const box=document.createElement("div"); box.className="payedit"; const [pi,gi,vl]=payInputs(g,n,null); const l1=document.createElement("span"); l1.className="note"; l1.textContent="Pay"; const l2=document.createElement("span"); l2.className="note"; l2.textContent="Gas";
+          const ok=document.createElement("button"); ok.type="button"; ok.className="btn sm primary"; ok.textContent="Save"; const no=document.createElement("button"); no.type="button"; no.className="btn sm"; no.textContent="Cancel";
+          no.addEventListener("click",()=>{ g.payEach=JSON.parse(snap); renderPay(); });
+          ok.addEventListener("click",async()=>{ ok.disabled=true; try{ const j=await api({action:"gigSave",password:adminPass,gig:g}); if(j.gig){ const i=gigs.findIndex(x=>x.id===j.gig.id); if(i>=0) gigs[i]=j.gig; } $("payStatus").className="status"; $("payStatus").textContent="Pay saved."; setTimeout(()=>$("payStatus").textContent="",2000); } catch(e){ g.payEach=JSON.parse(snap); $("payStatus").className="status err"; $("payStatus").textContent=errText(e); } renderPay(); renderGigs(); });
+          [l1,pi,l2,gi,vl,ok,no].forEach(x=>box.appendChild(x)); c3.appendChild(box); pi.focus(); });
         const c4=document.createElement("td"); const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=!!g.paid[n]; cb.style.width="auto"; cb.addEventListener("change",async()=>{ cb.disabled=true; const prev=!!g.paid[n]; if(cb.checked) g.paid[n]=true; else delete g.paid[n]; try{ await api({action:"gigSave",password:adminPass,gig:g}); $("payStatus").textContent="Saved."; setTimeout(()=>$("payStatus").textContent="",2000); } catch(e){ if(prev) g.paid[n]=true; else delete g.paid[n]; cb.checked=prev; $("payStatus").className="status err"; $("payStatus").textContent=errText(e); } cb.disabled=false; renderPay(); renderGigs(); }); c4.appendChild(cb); tr.appendChild(c4);
         t.appendChild(tr);
-        if(g.paid[n]) paid+=payNum(g); else owed+=payNum(g);
+        if(g.paid[n]) paid+=singerPay(g,n).total; else owed+=singerPay(g,n).total;
       });
       const tr=document.createElement("tr"); tr.style.background="var(--bg)";
       const a=document.createElement("td"); a.textContent=""; const b=document.createElement("td"); b.innerHTML="<b>"+by[n].length+" gig"+(by[n].length===1?"":"s")+"</b>"; const c=document.createElement("td"); c.innerHTML="<b>owed $"+owed+"</b>"; const d=document.createElement("td"); d.textContent="paid $"+paid; [a,b,c,d].forEach(x=>tr.appendChild(x)); t.appendChild(tr);
@@ -899,4 +948,3 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 </script>
 </body>
 </html>
-
