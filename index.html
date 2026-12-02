@@ -102,6 +102,10 @@ input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline
 .chip{font-size:12px;border-radius:999px;padding:2px 9px;border:1px solid var(--line);background:var(--bg);font-variant-numeric:tabular-nums}
 .chip.yes{background:var(--yes-bg);border-color:var(--yes)} .chip.part{background:var(--part-bg);border-color:var(--part)} .chip.no{background:var(--no-bg);border-color:var(--no);text-decoration:line-through;opacity:.8}
 .chip.dim{opacity:.45}
+.chip .bk,.bkcell{display:inline-block;margin-left:5px;padding:0 7px;border-radius:999px;background:var(--no);color:#fff;font-weight:700;text-decoration:none}
+.chip.hasbk{opacity:1;border-color:var(--no)}
+.bkcell{margin:2px 0 0;font-size:11px}
+.btn.setq{border-color:var(--no);color:var(--no)}.btn.setq.on{background:var(--no);color:#fff}
 .chip .p{font-weight:700;color:var(--muted);margin-left:3px}
 .empty{color:var(--muted);font-size:13px}
 table{border-collapse:collapse;width:100%;font-size:13px}
@@ -234,6 +238,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
       <div class="tools" style="margin:10px 0"><button class="btn sm" id="copyAll" type="button">Copy everyone's numbers</button><span class="note" id="copyAllNote"></span></div>
       <div class="tscroll"><table id="peopleTable"></table></div>
     </details>
+    <p class="note" style="margin:0">A red "booked" tag means that singer is on a gig whose lineup is final for that time. Tap <b>Quartet set</b> on a gig in the Gigs tab to turn it on.</p>
     <div class="roster" id="roster"></div>
     <div class="tscroll" id="tableWrap" hidden></div>
     <p class="note">S A T B boxes: solid green means someone with that main part is available; dashed yellow means no one has it as a main part, but a Sopralto or Bari-tenor could cover it. Admins only. Each singer sees and edits only their own calendar. With a gig time set, a singer counts as covering the day only if every hour of the gig is marked; singers free at other times that day are shown faded.</p>
@@ -418,8 +423,10 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
   }
   // per-singer pay (custom amount, gas, volunteer) rides along at the end of the gig notes as "[PAY]{...}", so the current backend keeps it
   const PAY_RE=/\s*\[PAY\](\{.*\})\s*$/s;
-  function decodeGig(g){ if(!g||typeof g!=="object") return g; let pe={}; const m=String(g.notes||"").match(PAY_RE); if(m){ try{ pe=JSON.parse(m[1])||{}; }catch(e){ pe={}; } g.notes=String(g.notes).replace(PAY_RE,""); } g.payEach=(g.payEach&&typeof g.payEach==="object")?g.payEach:pe; if(g.adminNotes==null){ const t=String(g.notes||""); const i=t.indexOf("[ADMIN]"); if(i>=0){ g.adminNotes=t.slice(i+7).trim(); g.notes=t.slice(0,i).trim(); } else g.adminNotes=""; } return g; }
-  function encodeGig(g){ const c=JSON.parse(JSON.stringify(g)); const pe={}; const keep=new Set((c.singers||[]).map(n=>String(n).toLowerCase())); Object.entries(c.payEach||{}).forEach(([n,v])=>{ if(!keep.has(n.toLowerCase())||!v) return; const o={}; if(v.v) o.v=1; if(v.p!=null&&v.p!==""&&!v.v) o.p=+v.p; if(v.g) o.g=+v.g; if(Object.keys(o).length) pe[n]=o; }); delete c.payEach; c.notes=String(c.notes||"").replace(PAY_RE,""); const adm=String(c.adminNotes||"").trim(); delete c.adminNotes; if(adm) c.notes=(c.notes?c.notes+"\n":"")+"[ADMIN] "+adm; if(Object.keys(pe).length) c.notes=(c.notes?c.notes+"\n":"")+"[PAY]"+JSON.stringify(pe); return c; }
+  // "Quartet set" (lineup is final) rides in the notes as "[SET]"
+  const SET_RE=/\s*\[SET\]/g;
+  function decodeGig(g){ if(!g||typeof g!=="object") return g; let pe={}; const m=String(g.notes||"").match(PAY_RE); if(m){ try{ pe=JSON.parse(m[1])||{}; }catch(e){ pe={}; } g.notes=String(g.notes).replace(PAY_RE,""); } g.payEach=(g.payEach&&typeof g.payEach==="object")?g.payEach:pe; if(g.quartetSet==null){ const t0=String(g.notes||""); g.quartetSet=SET_RE.test(t0); if(g.quartetSet) g.notes=t0.replace(SET_RE,"").trim(); } if(g.adminNotes==null){ const t=String(g.notes||""); const i=t.indexOf("[ADMIN]"); if(i>=0){ g.adminNotes=t.slice(i+7).trim(); g.notes=t.slice(0,i).trim(); } else g.adminNotes=""; } return g; }
+  function encodeGig(g){ const c=JSON.parse(JSON.stringify(g)); const pe={}; const keep=new Set((c.singers||[]).map(n=>String(n).toLowerCase())); Object.entries(c.payEach||{}).forEach(([n,v])=>{ if(!keep.has(n.toLowerCase())||!v) return; const o={}; if(v.v) o.v=1; if(v.p!=null&&v.p!==""&&!v.v) o.p=+v.p; if(v.g) o.g=+v.g; if(Object.keys(o).length) pe[n]=o; }); delete c.payEach; c.notes=String(c.notes||"").replace(PAY_RE,""); const adm=String(c.adminNotes||"").trim(); delete c.adminNotes; if(adm) c.notes=(c.notes?c.notes+"\n":"")+"[ADMIN] "+adm; const qs=!!c.quartetSet; delete c.quartetSet; c.notes=c.notes.replace(SET_RE,"").trim(); if(qs) c.notes=(c.notes?c.notes+"\n":"")+"[SET]"; if(Object.keys(pe).length) c.notes=(c.notes?c.notes+"\n":"")+"[PAY]"+JSON.stringify(pe); return c; }
   async function api(body){
     if(body&&body.action==="gigSave"&&body.gig){ body=Object.assign({},body,{gig:encodeGig(body.gig)}); if(String(body.gig.notes).length>600) throw {code:"notes_long"}; }
     const j=await api0(body); if(j&&j.gig) decodeGig(j.gig); if(j&&Array.isArray(j.gigs)) j.gigs.forEach(decodeGig); return j;
@@ -570,6 +577,8 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
 
   // ---- admin view ----
   (function(){ const f=$("gigFrom"), t=$("gigTo"); HOURS.forEach(h=>{const o=document.createElement("option");o.value=h;o.textContent=fmtH(h);f.appendChild(o);}); HOURS.forEach(h=>{const o=document.createElement("option");o.value=h+1;o.textContent=fmtH(h+1);t.appendChild(o);}); })();
+  // singers on a gig whose quartet is marked set, for day k: lowercased name -> [{g,label}]
+  function bookedOn(k){ const m=new Map(); gigs.forEach(g=>{ if(g.date!==k||!g.quartetSet||gStatusOf(g)==="Cancelled"||gStatusOf(g)==="Hold") return; const label=tfmt(g.start)+"\u2013"+tfmt(g.end)+(g.city?" "+g.city:""); (g.singers||[]).forEach(n=>{ const kk=String(n).trim().toLowerCase(); if(!m.has(kk)) m.set(kk,[]); m.get(kk).push({g,label,name:n}); }); }); return m; }
   function renderAdmin(){
     const grpF=$("groupFilter").value; const groupOf=s=>((s.info||{}).group==="SMLH"?"SMLH":"SALH");
     const singers=everyone.filter(s=>grpF==="all"||groupOf(s)===grpF).sort((a,b)=>(a.name||"").localeCompare(b.name||""));
@@ -601,14 +610,19 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
       const cnt=document.createElement("div"); cnt.className="cnt"; const bb=document.createElement("b"); bb.textContent=r.cover.length; cnt.appendChild(bb); cnt.appendChild(document.createTextNode(" "+gigLabel+(r.busyN?" (+"+r.busyN+" on a gig/hold)":"")));
       const parts=document.createElement("div"); parts.className="parts"; ["S","A","T","B"].forEach(p=>{const s=document.createElement("span");s.textContent=p;if(r.parts.has(p)){s.className="on";s.title="Someone whose main part is "+p+" is available";}else if(r.backup.has(p)){s.className="backup";s.title="No "+p+" as a main part, but a Sopralto/Bari-tenor could cover it";}parts.appendChild(s)});
       dd.appendChild(cnt); dd.appendChild(parts);
-      const dayGigs=gigs.filter(g=>g.date===r.k&&gStatusOf(g)!=="Cancelled"); if(dayGigs.length){ const gl=document.createElement("div"); gl.className="gigline"; gl.textContent=dayGigs.map(g=>{const st=gStatusOf(g); return (st==="Confirmed"?"Gig":st)+": "+tfmt(g.start)+"–"+tfmt(g.end)+" "+(g.city||"")+(g.singers.length?" ("+g.singers.length+" set)":"");}).join("; "); dd.appendChild(gl); }
+      const dayGigs=gigs.filter(g=>g.date===r.k&&gStatusOf(g)!=="Cancelled"); if(dayGigs.length){ const gl=document.createElement("div"); gl.className="gigline"; gl.textContent=dayGigs.map(g=>{const st=gStatusOf(g); return (st==="Confirmed"?"Gig":st)+": "+tfmt(g.start)+"–"+tfmt(g.end)+" "+(g.city||"")+(g.singers.length?" ("+g.singers.length+" singer"+(g.singers.length===1?"":"s")+(g.quartetSet?", quartet set":"")+")":"");}).join("; "); dd.appendChild(gl); }
       if(r.cover.length){ const cb=document.createElement("button"); cb.type="button"; cb.className="btn sm"; cb.style.marginTop="6px"; cb.textContent="Copy numbers"; const cn=document.createElement("div"); cn.className="note"; cb.addEventListener("click",()=>copyText(phonesOf(r.cover.map(x=>x.s)),cn,r.cover.filter(x=>x.s.phone).length+" numbers")); dd.appendChild(cb); dd.appendChild(cn); }
       const chips=document.createElement("div"); chips.className="chips";
       const order={yes:0,part:1,no:2};
+      const bk=bookedOn(r.k); const seen=new Set();
+      const addBk=(c,list)=>{ c.classList.add("hasbk"); list.forEach(x=>{ const sp=document.createElement("span"); sp.className="bk"; sp.textContent="booked "+x.label; c.appendChild(sp); }); };
       r.rows.slice().sort((a,b)=>(order[cls(a.hs)]-order[cls(b.hs)])||((a.b?1:0)-(b.b?1:0))).forEach(({s,hs,b})=>{
-        const c=document.createElement("span"); c.className="chip "+cls(hs)+((hs.length&&!covers(hs,gf,gt))||b?" dim":""); c.textContent=(s.name||"Unnamed")+(hs.length&&!isAll(hs)?" "+rangeText(hs,true):"")+(b?" · "+b.why:"");
-        if(s.voice){const p=document.createElement("span");p.className="p";p.textContent=voiceLabel(s.voice);c.appendChild(p);} chipTap(c,s); chips.appendChild(c); });
-      if(!r.rows.length){const e=document.createElement("span");e.className="empty";e.textContent="No answers yet";chips.appendChild(e);}
+        const nk=(s.name||"").trim().toLowerCase(); const mine=bk.get(nk); seen.add(nk);
+        const c=document.createElement("span"); c.className="chip "+cls(hs)+((hs.length&&!covers(hs,gf,gt))||b?" dim":""); c.textContent=(s.name||"Unnamed")+(hs.length&&!isAll(hs)?" "+rangeText(hs,true):"")+(b&&!(mine&&mine.some(x=>x.g===b.g))?" · "+b.why:"");
+        if(s.voice){const p=document.createElement("span");p.className="p";p.textContent=voiceLabel(s.voice);c.appendChild(p);} if(mine) addBk(c,mine); chipTap(c,s); chips.appendChild(c); });
+      // booked singers who haven't answered for this day (or subs who aren't on the roster) still show
+      bk.forEach((list,nk)=>{ if(seen.has(nk)) return; const s=singerByName(list[0].name); if(s&&!singers.includes(s)) return; const c=document.createElement("span"); c.className="chip"; c.textContent=(s?s.name:list[0].name); if(s&&s.voice){const p=document.createElement("span");p.className="p";p.textContent=voiceLabel(s.voice);c.appendChild(p);} addBk(c,list); chipTap(c,s); chips.appendChild(c); });
+      if(!chips.children.length){const e=document.createElement("span");e.className="empty";e.textContent="No answers yet";chips.appendChild(e);}
       row.appendChild(dd); row.appendChild(chips); host.appendChild(row);
     });
     const tw=$("tableWrap"); tw.innerHTML="";
@@ -617,8 +631,8 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
     thead.appendChild(hr); tbl.appendChild(thead);
     const tb=document.createElement("tbody");
     shown.forEach(r=>{ const tr=document.createElement("tr"); const td0=document.createElement("td"); td0.textContent=DOW[r.d.getDay()]+" "+(r.d.getMonth()+1)+"/"+r.d.getDate(); tr.appendChild(td0);
-      const td1=document.createElement("td"); td1.textContent=r.cover.length; tr.appendChild(td1);
-      singers.forEach(s=>{const td=document.createElement("td"); const hs=norm(s.days&&s.days[r.k]); td.textContent=hs==null?"–":hs.length===0?"✗":isAll(hs)?"All day":rangeText(hs,true); td.style.color=hs==null?"var(--muted)":hs.length===0?"var(--no)":covers(hs,gf,gt)?"var(--yes)":"var(--part)"; tr.appendChild(td)});
+      const td1=document.createElement("td"); td1.textContent=r.cover.length; tr.appendChild(td1); const bkT=bookedOn(r.k);
+      singers.forEach(s=>{const td=document.createElement("td"); const hs=norm(s.days&&s.days[r.k]); td.textContent=hs==null?"–":hs.length===0?"✗":isAll(hs)?"All day":rangeText(hs,true); td.style.color=hs==null?"var(--muted)":hs.length===0?"var(--no)":covers(hs,gf,gt)?"var(--yes)":"var(--part)"; const mine=bkT.get((s.name||"").trim().toLowerCase()); if(mine) mine.forEach(x=>{ const d=document.createElement("div"); d.className="bkcell"; d.textContent=tfmt(x.g.start)+"\u2013"+tfmt(x.g.end); d.title="Booked: "+x.label; td.appendChild(d); }); tr.appendChild(td)});
       tb.appendChild(tr); });
     tbl.appendChild(tb); tw.appendChild(tbl);
     $("roster").hidden=tableMode; tw.hidden=!tableMode;
@@ -760,7 +774,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
       mk(st==="Hold"?"Hold (not a booking)":st, st==="Confirmed"?"ok":st==="Cancelled"?"bad":st==="Tentative"||st==="Hold"?"warn":"");
       if(st!=="Hold"){ mk(g.clientPaid?"Client paid":"Client unpaid",g.clientPaid?"ok":"");
       const paidN=g.singers.filter(n=>g.paid[n]).length; if(g.singers.length) mk("Cast paid "+paidN+"/"+g.singers.length, paidN===g.singers.length?"ok":paidN?"warn":"");
-      if(g.singers.length<4) mk(g.singers.length+" of 4 singers","bad"); }
+      if(g.singers.length<4) mk(g.singers.length+" of 4 singers","bad"); if(g.quartetSet) mk("Quartet set","bad"); else if(g.singers.length) mk("Quartet not set yet",""); }
       top.appendChild(badges); card.appendChild(top);
       const meta=document.createElement("div"); meta.className="meta";
       [[st==="Hold"?"Hold for":"Client",(st==="Hold"?holdLabel(g):g.client)+(g.clientPhone?" "+g.clientPhone:"")+(g.clientEmail?" · "+g.clientEmail:"")],["Outfit",g.outfit],["Pay","$"+String(g.pay||"?").replace(/^\$/,"")+"/singer"+(g.singers.some(n=>{const p=singerPay(g,n);return p.custom||p.gas;})?" (some singers differ, see Payouts)":"")],["Equipment",g.equipment],["Address",g.address]].forEach(([k,v])=>{ if(!v||v==="$?/singer") return; const sp=document.createElement("span"); const b=document.createElement("b"); b.textContent=k+": "; sp.appendChild(b); sp.appendChild(document.createTextNode(v)); meta.appendChild(sp); });
@@ -772,6 +786,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
       card.appendChild(chips);
       const tools=document.createElement("div"); tools.className="tools"; const note=document.createElement("span"); note.className="note";
       const bE=document.createElement("button"); bE.type="button"; bE.className="btn sm"; bE.textContent="Edit"; bE.addEventListener("click",()=>openGig(g)); tools.appendChild(bE);
+      if(st!=="Hold"&&st!=="Cancelled"&&g.singers.length){ const bQ=document.createElement("button"); bQ.type="button"; bQ.className="btn sm setq"+(g.quartetSet?" on":""); bQ.textContent=g.quartetSet?"Quartet set \u2713 (tap to undo)":"Quartet set"; bQ.title="Marks this lineup as final. These singers then show red for this time on the Everyone tab."; bQ.addEventListener("click",async()=>{ bQ.disabled=true; const prev=!!g.quartetSet; g.quartetSet=!prev; try{ const j=await api({action:"gigSave",password:adminPass,gig:g}); if(j.gig){ const i=gigs.findIndex(x=>x.id===j.gig.id); if(i>=0) gigs[i]=j.gig; } toast(prev?"Quartet unset":"Quartet set. They now show red for that time."); } catch(e){ g.quartetSet=prev; note.textContent=errText(e); } renderGigs(); if(everyone.length) renderAdmin(); }); tools.appendChild(bQ); }
       const bN=document.createElement("button"); bN.type="button"; bN.className="btn sm"; bN.textContent="Copy numbers"; bN.addEventListener("click",()=>copyText(phonesOf(g.singers.map(singerByName).filter(Boolean)),note,"the quartet's numbers")); tools.appendChild(bN);
       const bD=document.createElement("button"); bD.type="button"; bD.className="btn sm"; bD.textContent="Copy details"; bD.addEventListener("click",()=>copyText(gigDetails(g),note,"gig details")); tools.appendChild(bD);
       if(st==="Hold"){ const bR=document.createElement("button"); bR.type="button"; bR.className="btn sm"; bR.style.color="var(--no)"; bR.textContent="Release hold"; bR.addEventListener("click",async()=>{ if(bR.dataset.c!=="1"){ bR.dataset.c="1"; bR.textContent="Tap again to release"; setTimeout(()=>{ bR.dataset.c=""; bR.textContent="Release hold"; },4000); return; } bR.disabled=true; try{ await api({action:"gigDelete",password:adminPass,id:g.id}); gigs=gigs.filter(x=>x.id!==g.id); renderGigs(); if(!$("view-admin").hidden) renderAdmin(); if($("fOut").childNodes.length) renderFinder(); } catch(e){ note.textContent=errText(e); bR.disabled=false; } }); tools.appendChild(bR); }
