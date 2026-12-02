@@ -260,10 +260,12 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
         <button class="btn primary" id="addGig" type="button">+ Add gig</button>
         <select id="gigGroupFilter" style="width:auto"><option value="all">SALH and SMLH</option><option value="SALH">SALH only</option><option value="SMLH">SMLH only</option></select>
         <select id="gigStatusFilter" style="width:auto"><option value="open">Inquiries, tentative and confirmed</option><option value="Inquiry">Inquiries only</option><option value="Tentative">Tentative only</option><option value="Confirmed">Confirmed only</option><option value="Hold">Holds only</option><option value="Cancelled">Cancelled</option></select>
+        <select id="gigVisFilter" style="width:auto" hidden><option value="all">Shared and private</option><option value="shared">Shared only</option><option value="private">Private only</option></select>
         <label class="chk"><input type="checkbox" id="gigShowPast"> Show past gigs</label>
       </div>
       <button class="btn" id="gigRefresh" type="button">Refresh</button>
     </div>
+    <p class="note ownernote" hidden></p>
     <div class="status" id="gigStatus"></div>
     <div class="roster" id="gigList"></div>
     <p class="note">Admins only. Add a gig, then pick the quartet from the singers who marked those hours free. "Copy details" gives you a ready-to-paste message for the group text. A "Hold" is not a booking: it just keeps those singers out of the free counts for that time until you release it or change its status to Inquiry, Tentative or Confirmed.</p>
@@ -272,6 +274,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
   <section id="view-pay" class="wrap" style="gap:16px" hidden>
     <div class="card">
       <div class="tools" style="justify-content:space-between"><b>What each singer is owed and has been paid</b><button class="btn sm" id="payRefresh" type="button">Refresh</button></div>
+      <p class="note ownernote" hidden></p>
       <div class="status" id="payStatus"></div>
       <div class="tscroll" style="margin-top:8px"><table id="payTable"></table></div>
     </div>
@@ -322,6 +325,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
         <div class="tscroll"><table id="gPayTable" class="paytbl"></table></div>
       </details>
     </div>
+    <label class="f" id="gVisWrap" style="margin-top:12px" hidden>Who can see this gig<select id="gVis"><option value="all">All admins</option><option value="own">Only Adolfo and me (private)</option></select></label>
     <div class="status" id="gStatus"></div>
     <div class="row">
       <button class="btn link" id="gDelete" type="button" style="color:var(--no)">Delete gig</button>
@@ -383,7 +387,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
   const $ = id => document.getElementById(id);
   let me = {name:"", pin:"", voice:"", phone:"", info:{}, days:{}};
   const infoEls = () => [...document.querySelectorAll("[data-info]")];
-  let saveTimer=null, everyone=[], tableMode=false, editingKey=null, adminPass="";
+  let saveTimer=null, everyone=[], tableMode=false, editingKey=null, adminPass="", role="admin", privateSheetUrl="";
 
   function norm(v){
     if(v==null) return null;
@@ -563,7 +567,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
   $("adminLink").addEventListener("click",()=>{ $("adminBox").hidden=!$("adminBox").hidden; if(!$("adminBox").hidden) $("adminPass").focus(); });
   async function loadAdmin(fromMe){
     const st=$(fromMe?"meAdminStatus":"loginStatus"); st.className="status"; st.textContent="Loading everyone…";
-    try{ const j=await api({action:"admin",password:adminPass}); everyone=j.singers||[]; renderAdmin(); try{ localStorage.setItem("lh_admin",adminPass); }catch(e){} show("view-admin"); loadGigs(true); st.textContent=""; $("meAdminBox").hidden=true; }
+    try{ const j=await api({action:"admin",password:adminPass}); everyone=j.singers||[]; role=j.role==="owner"?"owner":"admin"; renderAdmin(); try{ localStorage.setItem("lh_admin",adminPass); }catch(e){} show("view-admin"); loadGigs(true); st.textContent=""; $("meAdminBox").hidden=true; }
     catch(e){ adminPass=""; try{ localStorage.removeItem("lh_admin"); }catch(x){} st.className="status err"; st.textContent=errText(e); if(!fromMe) show("view-login"); else show("view-me"); }
   }
   $("meAdminLink").addEventListener("click",()=>{ if(adminPass){ loadAdmin(true); return; } $("meAdminBox").hidden=!$("meAdminBox").hidden; if(!$("meAdminBox").hidden) $("meAdminPass").focus(); });
@@ -755,14 +759,18 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
   const fmtDate = k => { if(!k) return ""; const d=new Date(k+"T12:00:00"); return DOW[d.getDay()]+" "+MON[d.getMonth()].slice(0,3)+" "+d.getDate(); };
   async function loadGigs(quiet){
     const st=$("gigStatus"); if(!quiet){ st.className="status"; st.textContent="Loading gigs…"; }
-    try{ const j=await api({action:"gigs",password:adminPass}); gigs=j.gigs||[]; gigsLoaded=true; st.textContent=""; renderGigs(); renderPay(); if(!$("view-admin").hidden) renderAdmin(); }
+    try{ const j=await api({action:"gigs",password:adminPass}); gigs=j.gigs||[]; role=j.role==="owner"?"owner":"admin"; privateSheetUrl=j.privateSheetUrl||""; gigsLoaded=true; st.textContent=""; ownerUi(); renderGigs(); renderPay(); if(!$("view-admin").hidden) renderAdmin(); }
     catch(e){ st.className="status err"; st.textContent=errText(e); }
   }
+  // owners (Louisa and Adolfo) see the master list: every gig, shared and private
+  function ownerUi(){ const own=role==="owner"; $("gigVisFilter").hidden=!own; $("gVisWrap").hidden=!own;
+    document.querySelectorAll(".ownernote").forEach(p=>{ p.hidden=!own; p.textContent=""; if(!own) return; const n=gigs.filter(g=>g.private).length; p.appendChild(document.createTextNode("Master list: you are signed in as an owner, so you see every gig and payout, including "+n+" private gig"+(n===1?"":"s")+" the other admins can't see. ")); if(privateSheetUrl){ const a=document.createElement("a"); a.href=privateSheetUrl; a.target="_blank"; a.rel="noopener"; a.textContent="Open the private master sheet"; p.appendChild(a); } }); }
   function renderGigs(){
-    const host=$("gigList"); host.innerHTML="";
+    ownerUi(); const host=$("gigList"); host.innerHTML="";
     const grp=$("gigGroupFilter").value, past=$("gigShowPast").checked, today=todayKey(), stf=$("gigStatusFilter").value;
     const stOf=gStatusOf;
-    const list=gigs.filter(g=>(grp==="all"||g.group===grp)&&(past||!g.date||g.date>=today)&&(stf==="open"?stOf(g)!=="Cancelled":stOf(g)===stf));
+    const visF=role==="owner"?$("gigVisFilter").value:"all";
+    const list=gigs.filter(g=>(visF==="all"||(visF==="private")===!!g.private)&&(grp==="all"||g.group===grp)&&(past||!g.date||g.date>=today)&&(stf==="open"?stOf(g)!=="Cancelled":stOf(g)===stf));
     if(!list.length){ const p=document.createElement("p"); p.className="empty"; p.textContent=gigs.length?"No gigs match this filter.":"No gigs yet. Tap “Add gig” to book the first one."; host.appendChild(p); return; }
     list.forEach(g=>{
       const st=stOf(g); const card=document.createElement("div"); card.className="gig"+(g.group==="SMLH"?" smlh":"")+(st==="Inquiry"||st==="Tentative"||st==="Hold"?" inquiry":"")+(st==="Cancelled"?" cancelled":"");
@@ -770,7 +778,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
       const when=document.createElement("div"); when.className="when"; when.textContent=fmtDate(g.date)+" · "+tfmt(g.start)+"–"+tfmt(g.end)+(g.city?" · "+g.city:""); top.appendChild(when);
       const badges=document.createElement("div"); badges.className="tools";
       const mk=(t,c)=>{const b=document.createElement("span");b.className="badge "+c;b.textContent=t;badges.appendChild(b);};
-      mk(g.group==="SMLH"?"SMLH":"SALH","");
+      mk(g.group==="SMLH"?"SMLH":"SALH",""); if(g.private) mk("Private: owners only","warn");
       mk(st==="Hold"?"Hold (not a booking)":st, st==="Confirmed"?"ok":st==="Cancelled"?"bad":st==="Tentative"||st==="Hold"?"warn":"");
       if(st!=="Hold"){ mk(g.clientPaid?"Client paid":"Client unpaid",g.clientPaid?"ok":"");
       const paidN=g.singers.filter(n=>g.paid[n]).length; if(g.singers.length) mk("Cast paid "+paidN+"/"+g.singers.length, paidN===g.singers.length?"ok":paidN?"warn":"");
@@ -799,13 +807,13 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
     const e=gigEditing; e.payEach=e.payEach||{};
     $("gigTitle").textContent=g?"Edit gig":"New gig";
     $("gDate").value=e.date; $("gDate").min=key(START); $("gDate").max=key(END);
-    $("gGroup").value=e.group||"SALH"; $("gStart").value=e.start; $("gEnd").value=e.end; $("gCity").value=e.city; $("gClient").value=(gStatusOf(e)==="Hold"?holdLabel(e):e.client); $("gAddress").value=e.address; $("gClientPhone").value=e.clientPhone; $("gOutfit").value=e.outfit; $("gPay").value=e.pay; $("gOwe").value=e.oweAfter; $("gEquip").value=e.equipment; $("gRequests").value=e.requests; $("gNotes").value=e.notes; $("gAdmin").value=e.adminNotes||""; $("gStatusSel").value=gStatusOf(e); $("gClientEmail").value=e.clientEmail||""; $("gClientPaid").checked=!!e.clientPaid;
+    $("gGroup").value=e.group||"SALH"; $("gStart").value=e.start; $("gEnd").value=e.end; $("gCity").value=e.city; $("gClient").value=(gStatusOf(e)==="Hold"?holdLabel(e):e.client); $("gAddress").value=e.address; $("gClientPhone").value=e.clientPhone; $("gOutfit").value=e.outfit; $("gPay").value=e.pay; $("gOwe").value=e.oweAfter; $("gEquip").value=e.equipment; $("gRequests").value=e.requests; $("gNotes").value=e.notes; $("gAdmin").value=e.adminNotes||""; $("gStatusSel").value=gStatusOf(e); $("gClientEmail").value=e.clientEmail||""; $("gClientPaid").checked=!!e.clientPaid; $("gVis").value=e.private?"own":"all"; $("gVisWrap").hidden=role!=="owner";
     $("gDelete").hidden=!g; $("gStatus").textContent=""; $("gStatus").className="status";
     $("gSubName").value=""; $("gSubPhone").value=""; $("gSubWrap").open=false; $("gPayWrap").open=false; renderPick(); $("gigEditor").hidden=false; $("gDate").focus(); if(!everyone.length) ensureEveryone().then(renderPick);
   }
   function closeGig(){ $("gigEditor").hidden=true; gigEditing=null; }
   function readGigForm(){
-    const e=gigEditing; e.date=$("gDate").value; e.group=$("gGroup").value; e.start=$("gStart").value; e.end=$("gEnd").value; e.city=$("gCity").value.trim(); e.client=$("gClient").value.trim(); e.address=$("gAddress").value.trim(); e.clientPhone=$("gClientPhone").value.trim(); e.outfit=$("gOutfit").value.trim(); e.pay=$("gPay").value.trim(); e.oweAfter=$("gOwe").value.trim(); e.equipment=$("gEquip").value.trim(); e.requests=$("gRequests").value.trim(); e.notes=$("gNotes").value.trim(); e.adminNotes=$("gAdmin").value.trim(); e.status=$("gStatusSel").value; if(e.status==="Hold"){ e.status="Tentative"; e.client="[HOLD] "+e.client.replace(HOLD_RE,""); } else { e.client=e.client.replace(HOLD_RE,""); } e.confirmed=e.status==="Confirmed"; e.clientEmail=$("gClientEmail").value.trim(); e.clientPaid=$("gClientPaid").checked;
+    const e=gigEditing; e.date=$("gDate").value; e.group=$("gGroup").value; e.start=$("gStart").value; e.end=$("gEnd").value; e.city=$("gCity").value.trim(); e.client=$("gClient").value.trim(); e.address=$("gAddress").value.trim(); e.clientPhone=$("gClientPhone").value.trim(); e.outfit=$("gOutfit").value.trim(); e.pay=$("gPay").value.trim(); e.oweAfter=$("gOwe").value.trim(); e.equipment=$("gEquip").value.trim(); e.requests=$("gRequests").value.trim(); e.notes=$("gNotes").value.trim(); e.adminNotes=$("gAdmin").value.trim(); e.status=$("gStatusSel").value; if(e.status==="Hold"){ e.status="Tentative"; e.client="[HOLD] "+e.client.replace(HOLD_RE,""); } else { e.client=e.client.replace(HOLD_RE,""); } e.confirmed=e.status==="Confirmed"; e.clientEmail=$("gClientEmail").value.trim(); e.clientPaid=$("gClientPaid").checked; if(role==="owner") e.private=$("gVis").value==="own"; else delete e.private;
   }
   function renderPick(){
     const e=gigEditing; if(!e) return; readGigForm();
@@ -887,7 +895,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
     e.notes=(e.notes?e.notes+" ":"")+line; $("gNotes").value=e.notes;
     $("gSubName").value=""; $("gSubPhone").value=""; h.textContent="Added "+name+(forWho?" in place of "+forWho:"")+". Tap Save gig to keep it.";
     renderPick(); });
-  $("gigGroupFilter").addEventListener("change",renderGigs); $("gigStatusFilter").addEventListener("change",renderGigs); $("gigShowPast").addEventListener("change",renderGigs);
+  $("gigGroupFilter").addEventListener("change",renderGigs); $("gigVisFilter").addEventListener("change",renderGigs); $("gigStatusFilter").addEventListener("change",renderGigs); $("gigShowPast").addEventListener("change",renderGigs);
   $("gigRefresh").addEventListener("click",()=>loadGigs()); $("payRefresh").addEventListener("click",()=>loadGigs());
   async function ensureEveryone(){ if(everyone.length) return; try{ const j=await api({action:"admin",password:adminPass}); everyone=j.singers||[]; renderGigs(); renderPay(); }catch(e){} }
   $("tab-gigs").addEventListener("click",()=>{ show("view-gigs"); if(!gigsLoaded) loadGigs(); ensureEveryone(); });
@@ -904,7 +912,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute
       by[n].forEach((g,i)=>{
         const tr=document.createElement("tr");
         const c1=document.createElement("td"); c1.textContent=i===0?n:""; if(i===0&&!singerByName(n)){ c1.title="Sub (not on the roster)"; } tr.appendChild(c1);
-        const c2=document.createElement("td"); c2.textContent=fmtDate(g.date)+" "+tfmt(g.start)+" "+(g.city||"")+(g.client?" ("+g.client+")":""); tr.appendChild(c2);
+        const c2=document.createElement("td"); c2.textContent=fmtDate(g.date)+" "+tfmt(g.start)+" "+(g.city||"")+(g.client?" ("+g.client+")":"")+(g.private?" · private":""); tr.appendChild(c2);
         const c3=document.createElement("td"); const pb=document.createElement("button"); pb.type="button"; pb.className="btn link"; pb.style.padding="0"; pb.title="Tap to change this singer's pay"; pb.textContent=payText(g,n)+" \u270e"; c3.appendChild(pb); tr.appendChild(c3);
         pb.addEventListener("click",()=>{ if(c3.querySelector(".payedit")) return; const snap=JSON.stringify(g.payEach||{}); const box=document.createElement("div"); box.className="payedit"; const [pi,gi,vl]=payInputs(g,n,null); const l1=document.createElement("span"); l1.className="note"; l1.textContent="Pay"; const l2=document.createElement("span"); l2.className="note"; l2.textContent="Gas";
           const ok=document.createElement("button"); ok.type="button"; ok.className="btn sm primary"; ok.textContent="Save"; const no=document.createElement("button"); no.type="button"; no.className="btn sm"; no.textContent="Cancel";
